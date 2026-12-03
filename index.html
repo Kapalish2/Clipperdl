@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Clip Marker</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #111; color: #eee; margin: 0 auto; max-width: 600px; padding: 16px; }
+  input, button { font: inherit; padding: 12px; border-radius: 8px; border: 0; box-sizing: border-box; }
+  input { width: 100%; margin-bottom: 8px; }
+  button { background: #333; color: #fff; }
+  .row { display: flex; gap: 8px; margin: 8px 0; }
+  .row button { flex: 1; }
+  #box { aspect-ratio: 16 / 9; background: #000; margin: 8px 0; }
+  #box iframe { width: 100%; height: 100%; }
+  li { margin: 8px 0; }
+  a { color: #8cf; }
+</style>
+</head>
+<body>
+<h2>Clip Marker</h2>
+<input id="url" placeholder="Paste YouTube link">
+<div class="row"><button id="load">Load video</button></div>
+<div id="box"><div id="player"></div></div>
+<div class="row">
+  <button id="setStart">Set start</button>
+  <button id="setEnd">Set end</button>
+</div>
+<p id="range">Start 0:00 | End not set</p>
+<div class="row">
+  <button id="preview">Preview clip</button>
+  <button id="save">Save</button>
+</div>
+<ul id="list"></ul>
+
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+let player, ready = false, videoId = null, start = 0, end = null;
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+const fmt = s => {
+  s = Math.floor(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return (h ? h + ':' + pad(m) : m) + ':' + pad(s % 60);
+};
+let watcher = null;
+
+let clips = [];
+try { clips = JSON.parse(localStorage.getItem('clips')) || []; } catch (e) {}
+
+function getId(link) {
+  const m = link.match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/live\/|\/embed\/)([\w-]{11})/);
+  return m ? m[1] : null;
+}
+
+function show() {
+  $('range').textContent = 'Start ' + fmt(start) + ' | End ' + (end === null ? 'not set' : fmt(end));
+}
+
+function load(id, s = 0, e = null) {
+  if (!window.YT || !YT.Player) return alert('Player is still loading, try again.');
+  clearInterval(watcher);
+  videoId = id; start = s; end = e; show();
+  if (!player) {
+    player = new YT.Player('player', {
+      videoId: id,
+      playerVars: s ? { playsinline: 1, start: s } : { playsinline: 1 },
+      events: {
+        onReady: () => { ready = true; player.cueVideoById(start ? { videoId: videoId, startSeconds: start } : { videoId: videoId }); },
+        onError: ev => alert('This video cannot be played here (error ' + ev.data + ').')
+      }
+    });
+  } else if (ready) {
+    player.cueVideoById(s ? { videoId: id, startSeconds: s } : { videoId: id });
+  }
+}
+
+$('load').onclick = () => {
+  const id = getId($('url').value.trim());
+  id ? load(id) : alert('That does not look like a YouTube link.');
+};
+
+$('setStart').onclick = () => {
+  if (!ready) return;
+  start = Math.floor(player.getCurrentTime());
+  if (end !== null && end <= start) end = null;
+  show();
+};
+
+$('setEnd').onclick = () => {
+  if (!ready) return;
+  const t = Math.ceil(player.getCurrentTime());
+  if (t <= start) return alert('End must be after start.');
+  end = t;
+  show();
+};
+
+$('preview').onclick = () => {
+  if (!ready || end === null) return alert('Load a video and set an end time first.');
+  clearInterval(watcher);
+  player.seekTo(start, true);
+  player.playVideo();
+  let seen = false; // wait until the seek has landed
+  watcher = setInterval(() => {
+    const t = player.getCurrentTime();
+    if (t >= start - 5 && t < end) seen = true;
+    if (seen && t >= end) { player.pauseVideo(); clearInterval(watcher); }
+  }, 250);
+};
+
+function store() {
+  try { localStorage.setItem('clips', JSON.stringify(clips)); } catch (e) {}
+}
+
+function render() {
+  $('list').innerHTML = '';
+  clips.forEach((c, i) => {
+    const li = document.createElement('li');
+    const play = document.createElement('button');
+    play.textContent = fmt(c.start) + ' - ' + fmt(c.end);
+    play.onclick = () => load(c.id, c.start, c.end);
+    const link = document.createElement('a');
+    link.href = 'https://youtu.be/' + c.id + '?t=' + c.start;
+    link.textContent = ' link ';
+    link.target = '_blank';
+    const del = document.createElement('button');
+    del.textContent = 'Delete';
+    del.onclick = () => { clips.splice(i, 1); store(); render(); };
+    li.append(play, link, del);
+    $('list').append(li);
+  });
+}
+
+$('save').onclick = () => {
+  if (!videoId || end === null) return alert('Set an end time first.');
+  clips.push({ id: videoId, start: start, end: end });
+  store();
+  render();
+};
+
+render();
+</script>
+</body>
+</html>
