@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clip My Video</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0f1115; color: #eee; max-width: 600px; margin: 0 auto; padding: 16px; }
+  video { width: 100%; max-height: 50vh; background: #000; border-radius: 12px; margin: 12px 0; }
+  button, input, .pick { font: inherit; padding: 12px; border-radius: 10px; border: 0; box-sizing: border-box; }
+  button, .pick { background: #2b303b; color: #fff; cursor: pointer; }
+  button:active, .pick:active { background: #2a6df4; }
+  button:disabled { opacity: .4; }
+  .pick, .wide { display: block; width: 100%; text-align: center; }
+  .row { display: flex; gap: 8px; margin: 8px 0; align-items: center; }
+  .row > * { flex: 1; min-width: 0; }
+  input[type=number] { background: #fff; color: #000; }
+  #go { background: #2a6df4; margin-top: 8px; }
+  #save { color: #8cf; display: block; text-align: center; padding: 16px; }
+  #save[hidden] { display: none; }
+</style>
+</head>
+<body>
+<h2>Clip My Video</h2>
+<label class="pick">Choose video<input id="file" type="file" accept="video/*" hidden></label>
+<video id="video" controls playsinline></video>
+<div class="row"><button id="setStart">Set start</button><input id="start" type="number" min="0" step="0.1" value="0" aria-label="Start in seconds"></div>
+<div class="row"><button id="setEnd">Set end</button><input id="end" type="number" min="0" step="0.1" aria-label="End in seconds"></div>
+<button id="go" class="wide">Make clip</button>
+<p id="status">Choose a video to begin. Times are in seconds.</p>
+<a id="save" hidden>Download clip</a>
+<script>
+const $ = id => document.getElementById(id);
+const video = $('video'), say = t => { $('status').textContent = t; };
+let busy = false;
+
+$('file').onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  video.src = URL.createObjectURL(f);
+  $('save').hidden = true;
+  video.onloadedmetadata = () => {
+    $('start').value = 0;
+    $('end').value = video.duration.toFixed(1);
+    say(video.videoWidth + ' x ' + video.videoHeight + ', ' + video.duration.toFixed(1) + ' seconds');
+  };
+  video.onerror = () => say('This phone cannot play that video format.');
+};
+
+for (const [button, box] of [['setStart', 'start'], ['setEnd', 'end']]) {
+  $(button).onclick = () => {
+    if (!video.duration) return say('Choose a video first.');
+    $(box).value = video.currentTime.toFixed(1);
+    say((box === 'start' ? 'Start' : 'End') + ' set to ' + $(box).value + ' seconds');
+  };
+}
+
+$('go').onclick = async () => {
+  if (busy) return;
+  if (!video.duration) return say('Choose a video first.');
+  const start = Number($('start').value), end = Math.min(Number($('end').value), video.duration);
+  if (!(start >= 0 && end > start)) return say('End must be after start.');
+  if (!video.captureStream || !window.MediaRecorder) return say('This browser cannot make clips. Try Chrome on Android.');
+  busy = true;
+  $('go').disabled = true;
+  $('save').hidden = true;
+  try {
+    video.pause();
+    if (Math.abs(video.currentTime - start) > 0.01) {
+      await new Promise(done => { video.onseeked = done; video.currentTime = start; });
+    }
+    await video.play();
+    const type = ['video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+    const recorder = new MediaRecorder(video.captureStream(), { mimeType: type, videoBitsPerSecond: 8000000 });
+    const parts = [];
+    recorder.ondataavailable = e => parts.push(e.data);
+    const stopped = new Promise(done => { recorder.onstop = done; });
+    recorder.start();
+    say('Making clip. Keep this screen open.');
+    await new Promise(done => {
+      const timer = setInterval(() => {
+        if (video.currentTime >= end || video.ended || video.paused) { clearInterval(timer); done(); }
+      }, 50);
+    });
+    const finished = video.currentTime >= end - 0.2 || video.ended;
+    recorder.stop();
+    video.pause();
+    await stopped;
+    if (!finished) throw new Error('Playback was interrupted. Try again.');
+    const ext = type.startsWith('video/mp4') ? 'mp4' : 'webm';
+    const blob = new Blob(parts, { type: type.split(';')[0] });
+    $('save').href = URL.createObjectURL(blob);
+    $('save').download = 'clip.' + ext;
+    $('save').textContent = 'Download clip.' + ext;
+    $('save').hidden = false;
+    say('Clip ready (' + (blob.size / 1048576).toFixed(1) + ' MB)');
+  } catch (err) {
+    say('Could not make the clip: ' + err.message);
+  }
+  busy = false;
+  $('go').disabled = false;
+};
+</script>
+</body>
+</html>
