@@ -17,12 +17,29 @@
   #box iframe { width: 100%; height: 100%; }
   li { margin: 8px 0; }
   a { color: #8cf; }
+  [hidden] { display: none !important; }
+  button.on { background: #2a6df4; }
+  .row input { flex: 1; min-width: 0; margin: 0; }
 </style>
 </head>
 <body>
 <h2>Clip Marker</h2>
+<div class="row">
+  <button id="pYouTube" class="on">YouTube</button>
+  <button id="pFacebook">Facebook</button>
+  <button id="pTikTok">TikTok</button>
+</div>
+<div class="row"><button id="file">Clip my file</button></div>
 <input id="url" placeholder="Paste YouTube link">
 <div class="row"><button id="load">Load video</button></div>
+<div id="other" hidden>
+  <div class="row">
+    <input id="typedStart" placeholder="Start (1:05)" aria-label="Start time">
+    <input id="typedEnd" placeholder="End (1:30)" aria-label="End time">
+  </div>
+  <div class="row"><button id="open">Open link</button><button id="saveLink">Save</button></div>
+</div>
+<div id="yt">
 <div id="box"><div id="player"></div></div>
 <div class="row">
   <button id="setStart">Set start</button>
@@ -32,6 +49,7 @@
 <div class="row">
   <button id="preview">Preview clip</button>
   <button id="save">Save</button>
+</div>
 </div>
 <ul id="list"></ul>
 
@@ -54,6 +72,53 @@ function getId(link) {
   const m = link.match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/live\/|\/embed\/)([\w-]{11})/);
   return m ? m[1] : null;
 }
+
+const hosts = { Facebook: ['facebook.com', 'fb.watch'], TikTok: ['tiktok.com'] };
+let platform = 'YouTube';
+
+function choose(name) {
+  platform = name;
+  ['YouTube', 'Facebook', 'TikTok'].forEach(n => $('p' + n).classList.toggle('on', n === name));
+  const youtube = name === 'YouTube';
+  $('yt').hidden = !youtube;
+  $('load').hidden = !youtube;
+  $('other').hidden = youtube;
+  $('url').value = '';
+  $('url').placeholder = 'Paste ' + name + ' link';
+  if (!youtube && ready) player.pauseVideo();
+}
+['YouTube', 'Facebook', 'TikTok'].forEach(n => { $('p' + n).onclick = () => choose(n); });
+$('file').onclick = () => { location.href = 'clip.html'; };
+
+function platformLink() {
+  try {
+    const u = new URL($('url').value.trim());
+    if (u.protocol === 'https:' && hosts[platform].some(h => u.hostname === h || u.hostname.endsWith('.' + h))) return u.href;
+  } catch (e) {}
+  alert('Paste a ' + platform + ' link that starts with https://');
+  return null;
+}
+
+function seconds(text) {
+  if (!/^\d+(:[0-5]?\d){0,2}$/.test(text.trim())) return null;
+  return text.trim().split(':').reduce((total, part) => total * 60 + Number(part), 0);
+}
+
+$('open').onclick = () => {
+  const link = platformLink();
+  if (link) window.open(link, '_blank', 'noopener');
+};
+
+$('saveLink').onclick = () => {
+  const link = platformLink();
+  if (!link) return;
+  const s = seconds($('typedStart').value), e = seconds($('typedEnd').value);
+  if (s === null || e === null || e <= s) return alert('Type times like 1:05 and 1:30. End must be after start.');
+  clips.push({ platform: platform, url: link, start: s, end: e });
+  store();
+  render();
+  flash('saveLink', 'Saved \u2713');
+};
 
 function show() {
   $('range').textContent = 'Start ' + fmt(start) + ' | End ' + (end === null ? 'not set' : fmt(end));
@@ -140,10 +205,14 @@ function render() {
   clips.forEach((c, i) => {
     const li = document.createElement('li');
     const play = document.createElement('button');
-    play.textContent = fmt(c.start) + ' - ' + fmt(c.end);
-    play.onclick = () => load(c.id, c.start, c.end);
+    play.textContent = (c.platform || 'YouTube') + ' ' + fmt(c.start) + ' - ' + fmt(c.end);
+    play.onclick = () => {
+      if (c.url) return window.open(c.url, '_blank', 'noopener');
+      choose('YouTube');
+      load(c.id, c.start, c.end);
+    };
     const link = document.createElement('a');
-    link.href = 'https://youtu.be/' + c.id + '?t=' + c.start;
+    link.href = c.url || 'https://youtu.be/' + c.id + '?t=' + c.start;
     link.textContent = ' link ';
     link.target = '_blank';
     const del = document.createElement('button');
