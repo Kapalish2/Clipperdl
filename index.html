@@ -9,7 +9,8 @@
   body { font-family: system-ui, sans-serif; background: #111; color: #eee; margin: 0 auto; max-width: 600px; padding: 16px; }
   input, button { font: inherit; padding: 12px; border-radius: 8px; border: 0; box-sizing: border-box; }
   input { width: 100%; margin-bottom: 8px; }
-  button { background: #333; color: #fff; }
+  button { background: #333; color: #fff; cursor: pointer; touch-action: manipulation; transition: transform .1s, background .1s; }
+  button:active { background: #2a6df4; transform: scale(.96); }
   .row { display: flex; gap: 8px; margin: 8px 0; }
   .row button { flex: 1; }
   #box { aspect-ratio: 16 / 9; background: #000; margin: 8px 0; }
@@ -78,7 +79,9 @@ function load(id, s = 0, e = null) {
 
 $('load').onclick = () => {
   const id = getId($('url').value.trim());
-  id ? load(id) : alert('That does not look like a YouTube link.');
+  if (!id) return alert('Paste a YouTube link first.');
+  load(id);
+  if (videoId === id) flash('load', 'Loading \u2713');
 };
 
 function now() {
@@ -107,13 +110,16 @@ $('setEnd').onclick = () => {
 };
 
 function flash(id, text) {
-  const button = $(id), label = id === 'setStart' ? 'Set start' : 'Set end';
+  const button = $(id);
+  button.dataset.label = button.dataset.label || button.textContent;
   button.textContent = text;
-  setTimeout(() => { button.textContent = label; }, 1500);
+  clearTimeout(button.timer);
+  button.timer = setTimeout(() => { button.textContent = button.dataset.label; }, 1500);
 }
 
 $('preview').onclick = () => {
   if (!ready || end === null) return alert('Load a video and set an end time first.');
+  flash('preview', 'Playing \u2713');
   clearInterval(watcher);
   player.seekTo(start, true);
   player.playVideo();
@@ -153,6 +159,7 @@ $('save').onclick = () => {
   clips.push({ id: videoId, start: start, end: end });
   store();
   render();
+  flash('save', 'Saved \u2713');
 };
 
 render();
