@@ -81,20 +81,36 @@ $('load').onclick = () => {
   id ? load(id) : alert('That does not look like a YouTube link.');
 };
 
+function now() {
+  if (!ready) { alert('The video is not ready. Paste a link, tap Load video, and wait for it to appear.'); return null; }
+  const t = player.getCurrentTime();
+  if (!t) { alert('Play the video first, then tap this at the moment you want.'); return null; }
+  return t;
+}
+
 $('setStart').onclick = () => {
-  if (!ready) return;
-  start = Math.floor(player.getCurrentTime());
+  const t = now();
+  if (t === null) return;
+  start = Math.floor(t);
   if (end !== null && end <= start) end = null;
   show();
+  flash('setStart', 'Start set \u2713');
 };
 
 $('setEnd').onclick = () => {
-  if (!ready) return;
-  const t = Math.ceil(player.getCurrentTime());
-  if (t <= start) return alert('End must be after start.');
-  end = t;
+  const t = now();
+  if (t === null) return;
+  if (Math.ceil(t) <= start) return alert('End must be after start.');
+  end = Math.ceil(t);
   show();
+  flash('setEnd', 'End set \u2713');
 };
+
+function flash(id, text) {
+  const button = $(id), label = id === 'setStart' ? 'Set start' : 'Set end';
+  button.textContent = text;
+  setTimeout(() => { button.textContent = label; }, 1500);
+}
 
 $('preview').onclick = () => {
   if (!ready || end === null) return alert('Load a video and set an end time first.');
